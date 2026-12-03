@@ -78,7 +78,7 @@ if command -v ansible-galaxy >/dev/null 2>&1; then
   ansible-galaxy install -r "$SCRIPT_DIR/requirements/ansible/requirements.yml" --ignore-errors
 fi
 
-if [[ ! -d "/etc/rundeck"]]; then
+if [ ! -d "/etc/rundeck"]; then
   echo
   echo "Installing RunDeck..."
   echo
