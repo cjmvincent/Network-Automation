@@ -3,127 +3,158 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-export SCRIPT_DIR
+VENV="$HOME/.venv"
 
 ###############################################################################
 # Packages                                                                    #
 ###############################################################################
 
 echo
-echo "Staring automated configuration..."
+echo "Starting automated configuration..."
 echo
 
-
-
-  # Install apt-get packages
-  if [[ -f "$SCRIPT_DIR/requirements/linux/requirements.txt" ]]; then
-    echo
-    echo "Installing apt packages needed for operation..."
-    echo
-    sudo apt-get update
-    # Strip comments and blank lines, one package per line
-    pkgs=()
-    while IFS= read -r line; do
-      line="${line%%#*}"
-      line="$(echo "$line" | xargs)"
-      if [[ -n "$line" ]]; then pkgs+=("$line"); fi
-    done <"$SCRIPT_DIR/requirements/linux/requirements.txt"
-    if [[ ${#pkgs[@]} -gt 0 ]]; then
-      sudo apt-get install -y "${pkgs[@]}"
+# Install apt-get packages
+if [[ -f "$SCRIPT_DIR/requirements/linux/requirements.txt" ]]; then
+  echo
+  echo "Installing apt packages needed for operation..."
+  echo
+  sudo apt-get update
+  # Strip comments and blank lines, one package per line
+  pkgs=()
+  while IFS= read -r line; do
+    line="${line%%#*}"
+    line="$(echo "$line" | xargs)"
+    if [[ -n "$line" ]]; then pkgs+=("$line"); fi
+  done < "$SCRIPT_DIR/requirements/linux/requirements.txt"
+  if [[ ${#pkgs[@]} -gt 0 ]]; then
+    if ! sudo apt-get install -y "${pkgs[@]}"; then
+      echo
+      echo "WARNING: apt packages failed to install (see errors above). Continuing setup."
+      echo
     fi
-  else
-    echo
-    echo "Skipping: apt packages ($SCRIPT_DIR/linux/requirements.txt not found)"
-    echo
   fi
+else
+  echo
+  echo "Skipping: apt packages ($SCRIPT_DIR/requirements/linux/requirements.txt not found)"
+  echo
+fi
 
+# Snap packages
 if command -v snap >/dev/null 2>&1; then
-    sudo snap install code --classic
-    sudo snap install postman
+  echo
+  echo "Installing snap packages..."
+  echo
+  sudo snap install code --classic
+  sudo snap install postman
 fi
 
 ###############################################################################
 # Net & DevOps                                                                #
 ###############################################################################
 
-if [[ -f "$$SCRIPT_DIR/requirements/python/requirements.txt" ]]; then
+# Python packages (including Ansible) in a virtual environment
+if [[ -f "$SCRIPT_DIR/requirements/python/requirements.txt" ]]; then
   echo
   echo "Installing Python packages"
   echo
-  VENV="$$HOME/.venv"
   python3 -m venv "$VENV"
-  source ~/.venv/bin/activate
   "$VENV/bin/python" -m pip install --upgrade pip
   "$VENV/bin/python" -m pip install -r "$SCRIPT_DIR/requirements/python/requirements.txt"
   echo
   echo "Python packages have been installed."
   echo
+else
+  echo
+  echo "Skipping: Python packages ($SCRIPT_DIR/requirements/python/requirements.txt not found)"
+  echo
 fi
 
-if [ -d "/etc/ansible" ]; then
-    echo
-    echo "Removing /etc/ansible/ in preperation for symlink from repo."
-    echo
-    sudo rm -rf /etc/ansible
-    sudo ln -s $SCRIPT_DIR /etc/
-    #sudo rm /etc/hosts
-    #sudo cp $SCRIPT_DIR/dns_hosts /etc/hosts
+# Link /etc/ansible to this repo (the old folder is kept as a dated backup)
+if [[ "$(readlink /etc/ansible 2>/dev/null || true)" != "$SCRIPT_DIR" ]]; then
+  echo
+  echo "Linking /etc/ansible to $SCRIPT_DIR"
+  echo
+  if [[ -e /etc/ansible || -L /etc/ansible ]]; then
+    sudo mv /etc/ansible "/etc/ansible.bak.$(date +%Y%m%d%H%M%S)"
+  fi
+  sudo ln -s "$SCRIPT_DIR" /etc/ansible
+else
+  echo
+  echo "/etc/ansible already linked to this repo."
+  echo
 fi
 
-# install desired ansible collections
-if command -v ansible-galaxy >/dev/null 2>&1; then
+# Install desired Ansible roles and collections (ansible-galaxy lives in the venv)
+if [[ -x "$VENV/bin/ansible-galaxy" && -f "$SCRIPT_DIR/requirements/ansible/requirements.yml" ]]; then
   echo
   echo "Installing Ansible dependencies."
   echo
-  ansible-galaxy install -r "$SCRIPT_DIR/requirements/ansible/requirements.yml" --ignore-errors
+  "$VENV/bin/ansible-galaxy" install -r "$SCRIPT_DIR/requirements/ansible/requirements.yml" --ignore-errors
+else
+  echo
+  echo "Skipping: Ansible dependencies (ansible-galaxy or requirements.yml not found)"
+  echo
 fi
 
-if [ ! -d "/etc/rundeck"]; then
+# Rundeck
+if [[ ! -d /etc/rundeck ]]; then
   echo
-  echo "Installing RunDeck..."
+  echo "Installing Rundeck..."
   echo
+  curl -fsSL https://raw.githubusercontent.com/rundeck/packaging/main/scripts/deb-setup.sh | sudo bash -s rundeck
+  sudo apt-get install -y rundeck
 
-  # install rundeck
-  curl https://raw.githubusercontent.com/rundeck/packaging/main/scripts/deb-setup.sh 2> /dev/null | sudo bash -s rundeckpro
-  sudo apt-get install rundeckpro-enterprise
-
-  # start rundeck
+  # Start Rundeck now and on every boot
   sudo systemctl daemon-reload
-  sudo service rundeckd start
+  sudo systemctl enable --now rundeckd
+else
+  echo
+  echo "Rundeck already installed."
+  echo
 fi
 
-if [[ -d "/srv/tftp"]]; then
-    echo
-    echo "Configuring tftp..."
-    echo
+# TFTP server (tftpd-hpa creates /srv/tftp when installed)
+if [[ -d /srv/tftp ]]; then
+  echo
+  echo "Configuring tftp..."
+  echo
 
-    # backup oriignal config file, ande mak e afew edits 
+  # Back up the original config once, then allow uploads of new files
+  if [[ ! -f /etc/default/tftpd-hpa.backup ]]; then
     sudo cp /etc/default/tftpd-hpa /etc/default/tftpd-hpa.backup
-    sudo sed -i 's/TFTP_OPTIONS="--secure"/TFTP_OPTIONS="--secure --create"/' /etc/default/tftpd-hpa
-    #sudo sed -i 's/TFTP_DIRECTORY="/srv/tftp"/TFTP_DIRECTORY="srv/tftp"/' /etc/default/tftpd-hpa
+  fi
+  sudo sed -i 's/TFTP_OPTIONS="--secure"/TFTP_OPTIONS="--secure --create"/' /etc/default/tftpd-hpa
 
-    # change permissions on the tftp directory so you can upload files to the directory
-    sudo chown -R tftp /srv/tftp
+  # Let the tftp service write to the directory so devices can upload files
+  sudo chown -R tftp:tftp /srv/tftp
 
-    # restart tftp service
-    sudo service tftpd-hpa restart
+  sudo systemctl restart tftpd-hpa
+else
+  echo
+  echo "Skipping: tftp (/srv/tftp not found; is tftpd-hpa installed?)"
+  echo
 fi
 
 ###############################################################################
 # Firewall                                                                    #
 ###############################################################################
 
+echo
 echo "Configuring firewall to allow some ports for the services this node will run..."
-echo ""
+echo
 
 # allow ssh
 sudo ufw allow ssh
 
-# allow tftp port in firewall
-sudo ufw allow 69/tcp
+# allow tftp in firewall (TFTP runs over UDP)
+sudo ufw allow 69/udp
 
-# allow rundeck port in firewall
+# allow rundeck web interface in firewall
 sudo ufw allow 4440/tcp
 
-# enable firewall
-sudo ufw enable
+# enable firewall without the "may disrupt ssh connections" prompt
+sudo ufw --force enable
+
+echo
+echo "Setup complete."
+echo
