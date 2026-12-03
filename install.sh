@@ -55,33 +55,47 @@ if [[ -f "$$SCRIPT_DIR/requirements/python/requirements.txt" ]]; then
   source ~/.venv/bin/activate
   "$VENV/bin/python" -m pip install --upgrade pip
   "$VENV/bin/python" -m pip install -r "$SCRIPT_DIR/requirements/python/requirements.txt"
+  echo
+  echo "Python packages have been installed."
+  echo
 fi
 
 if [ -d "/etc/ansible" ]; then
+    echo
+    echo "Removing /etc/ansible/ in preperation for symlink from repo."
+    echo
     sudo rm -rf /etc/ansible
 fi
 
-sudo ln -s $SCRIPT_DIR /etc/ansible
+sudo ln -s $SCRIPT_DIR /etc/
 
-sudo rm /etc/hosts
-sudo cp $SCRIPT_DIR/dns_hosts /etc/hosts
+# sudo rm /etc/hosts
+# sudo cp $SCRIPT_DIR/dns_hosts /etc/hosts
 
 # install desired ansible collections
-ansible-galaxy install -r "$SCRIPT_DIR/requirements/ansible/requirements.yml" --ignore-errors
+if command -v ansible-galaxy >/dev/null 2>&1; then
+  echo
+  echo "Installing Ansible dependencies."
+  echo
+  ansible-galaxy install -r "$SCRIPT_DIR/requirements/ansible/requirements.yml" --ignore-errors
+fi
 
+echo
 echo "Installing RunDeck..."
+echo
 
 # install rundeck
-wget /url/to/file/rundeck.deb
-sudo dpkg -i /path/to/file/rundeck.deb
+curl https://raw.githubusercontent.com/rundeck/packaging/main/scripts/deb-setup.sh 2> /dev/null | sudo bash -s rundeckpro
+sudo apt-get install rundeckpro-enterprise
 
 # start rundeck
 sudo systemctl daemon-reload
 sudo service rundeckd start
 
 if [[ -d "/srv/tftp"]]; then
+    echo
     echo "Configuring tftp..."
-    echo ""
+    echo
 
     # backup oriignal config file, ande mak e afew edits 
     sudo cp /etc/default/tftpd-hpa /etc/default/tftpd-hpa.backup
