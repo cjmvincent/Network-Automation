@@ -5,13 +5,13 @@ set -euo pipefail
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 VENV="$HOME/.venv"
 
-###############################################################################
-# Packages                                                                    #
-###############################################################################
-
 echo
 echo "Starting automated configuration..."
 echo
+
+###############################################################################
+# Packages                                                                    #
+###############################################################################
 
 # Install apt-get packages
 if [[ -f "$SCRIPT_DIR/requirements/linux/requirements.txt" ]]; then
@@ -139,21 +139,23 @@ fi
 # Firewall                                                                    #
 ###############################################################################
 
-echo
-echo "Configuring firewall to allow some ports for the services this node will run..."
-echo
+if command -v ufw >/dev/null 2>&1; then
+  echo
+  echo "Configuring firewall to allow some ports for the services this node will run..."
+  echo
 
-# allow ssh
-sudo ufw allow ssh
+  # allow ssh
+  sudo ufw allow ssh
 
-# allow tftp in firewall (TFTP runs over UDP)
-sudo ufw allow 69/udp
+  # allow tftp in firewall (TFTP runs over UDP)
+  sudo ufw allow 69/udp
 
-# allow rundeck web interface in firewall
-sudo ufw allow 4440/tcp
+  # allow rundeck web interface in firewall
+  sudo ufw allow 4440/tcp
 
-# enable firewall without the "may disrupt ssh connections" prompt
-sudo ufw --force enable
+  # enable firewall without the "may disrupt ssh connections" prompt
+  sudo ufw --force enable
+fi
 
 echo
 echo "Setup complete."
