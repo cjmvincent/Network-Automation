@@ -9,14 +9,17 @@ export SCRIPT_DIR
 # Packages                                                                    #
 ###############################################################################
 
-echo "Making preperations..."
-echo ""
+echo
+echo "Staring automated configuration..."
+echo
 
-echo "Installing a handful of packages needed for the set up..."
-echo ""
+
 
   # Install apt-get packages
   if [[ -f "$SCRIPT_DIR/requirements/linux/requirements.txt" ]]; then
+    echo
+    echo "Installing apt packages needed for operation..."
+    echo
     sudo apt-get update
     # Strip comments and blank lines, one package per line
     pkgs=()
@@ -43,9 +46,6 @@ fi
 # Net & DevOps                                                                #
 ###############################################################################
 
-echo "Configuring python virtual enviroment for Ansible"
-echo ""
-
 if [[ -f "$$SCRIPT_DIR/requirements/python/requirements.txt" ]]; then
   echo
   echo "Installing Python packages"
@@ -65,12 +65,10 @@ if [ -d "/etc/ansible" ]; then
     echo "Removing /etc/ansible/ in preperation for symlink from repo."
     echo
     sudo rm -rf /etc/ansible
+    sudo ln -s $SCRIPT_DIR /etc/
+    #sudo rm /etc/hosts
+    #sudo cp $SCRIPT_DIR/dns_hosts /etc/hosts
 fi
-
-sudo ln -s $SCRIPT_DIR /etc/
-
-# sudo rm /etc/hosts
-# sudo cp $SCRIPT_DIR/dns_hosts /etc/hosts
 
 # install desired ansible collections
 if command -v ansible-galaxy >/dev/null 2>&1; then
@@ -80,17 +78,19 @@ if command -v ansible-galaxy >/dev/null 2>&1; then
   ansible-galaxy install -r "$SCRIPT_DIR/requirements/ansible/requirements.yml" --ignore-errors
 fi
 
-echo
-echo "Installing RunDeck..."
-echo
+if [[ ! -d "/etc/rundeck"]]; then
+  echo
+  echo "Installing RunDeck..."
+  echo
 
-# install rundeck
-curl https://raw.githubusercontent.com/rundeck/packaging/main/scripts/deb-setup.sh 2> /dev/null | sudo bash -s rundeckpro
-sudo apt-get install rundeckpro-enterprise
+  # install rundeck
+  curl https://raw.githubusercontent.com/rundeck/packaging/main/scripts/deb-setup.sh 2> /dev/null | sudo bash -s rundeckpro
+  sudo apt-get install rundeckpro-enterprise
 
-# start rundeck
-sudo systemctl daemon-reload
-sudo service rundeckd start
+  # start rundeck
+  sudo systemctl daemon-reload
+  sudo service rundeckd start
+fi
 
 if [[ -d "/srv/tftp"]]; then
     echo
