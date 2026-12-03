@@ -1,8 +1,9 @@
 #!/bin/bash
 
-set -x
+set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+export SCRIPT_DIR
 
 ###############################################################################
 # Packages                                                                    #
@@ -11,21 +12,32 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 echo "Making preperations..."
 echo ""
 
-# just to make sure all packages are so fresh and so clean
-sudo apt update && sudo apt upgrade --yes
-
-echo "Installing a handful of packages needed for my particular set up..."
+echo "Installing a handful of packages needed for the set up..."
 echo ""
 
-# install libs, dependencies, and apps
-xargs sudo apt install -y < "$SCRIPT_DIR/requirements/linux/requirements.txt"
+  # Install apt-get packages
+  if [[ -f "$SCRIPT_DIR/requirements/linux/requirements.txt" ]]; then
+    sudo apt-get update
+    # Strip comments and blank lines, one package per line
+    pkgs=()
+    while IFS= read -r line; do
+      line="${line%%#*}"
+      line="$(echo "$line" | xargs)"
+      if [[ -n "$line" ]]; then pkgs+=("$line"); fi
+    done <"$SCRIPT_DIR/requirements/linux/requirements.txt"
+    if [[ ${#pkgs[@]} -gt 0 ]]; then
+      sudo apt-get install -y "${pkgs[@]}"
+    fi
+  else
+    echo
+    echo "Skipping: apt packages ($SCRIPT_DIR/linux/requirements.txt not found)"
+    echo
+  fi
 
-sudo apt update && sudo apt upgrade --yes
-
-# install vscode
-sudo snap install code --classic
-sudo snap install postman
-
+if command -v snap >/dev/null 2>&1; then
+    sudo snap install code --classic
+    sudo snap install postman
+fi
 
 ###############################################################################
 # Net & DevOps                                                                #
@@ -34,54 +46,54 @@ sudo snap install postman
 echo "Configuring python virtual enviroment for Ansible"
 echo ""
 
-python3 -m venv ~/.venv
-source ~/.venv/bin/activate
+if [[ -f "$$SCRIPT_DIR/requirements/python/requirements.txt" ]]; then
+  echo
+  echo "Installing Python packages"
+  echo
+  VENV="$$HOME/.venv"
+  python3 -m venv "$VENV"
+  source ~/.venv/bin/activate
+  "$VENV/bin/python" -m pip install --upgrade pip
+  "$VENV/bin/python" -m pip install -r "$SCRIPT_DIR/requirements/python/requirements.txt"
+fi
 
-python3 -m pip install --upgrade pip
-
-python3 -m pip install -r "$SCRIPT_DIR/requirements/python/requirements.txt"
-
-echo "Cloning my network automation repo into my desired path..."
-echo ""
-
-# clone ansible repo to ansible directory
 if [ -d "/etc/ansible" ]; then
     sudo rm -rf /etc/ansible
 fi
 
-git clone https://github.com/cjmvincent/Network-Automation.git ~/ansible
-sudo ln -s ~/ansible /etc/ansible
+sudo ln -s $SCRIPT_DIR /etc/ansible
 
 sudo rm /etc/hosts
-sudo cp ~/ansible/dns_hosts /etc/hosts
+sudo cp $SCRIPT_DIR/dns_hosts /etc/hosts
 
 # install desired ansible collections
 ansible-galaxy install -r "$SCRIPT_DIR/requirements/ansible/requirements.yml" --ignore-errors
 
-#echo "Installing RunDeck..."
+echo "Installing RunDeck..."
 
 # install rundeck
-#wget /url/to/file/rundeck.deb
-#sudo dpkg -i /path/to/file/rundeck.deb
+wget /url/to/file/rundeck.deb
+sudo dpkg -i /path/to/file/rundeck.deb
 
 # start rundeck
-#sudo systemctl daemon-reload
-#sudo service rundeckd start
+sudo systemctl daemon-reload
+sudo service rundeckd start
 
-echo "Configuring tftp..."
-echo ""
+if [[ -d "/srv/tftp"]]; then
+    echo "Configuring tftp..."
+    echo ""
 
-# backup oriignal config file, ande mak e afew edits 
-sudo cp /etc/default/tftpd-hpa /etc/default/tftpd-hpa.backup
-sudo sed -i 's/TFTP_OPTIONS="--secure"/TFTP_OPTIONS="--secure --create"/' /etc/default/tftpd-hpa
-#sudo sed -i 's/TFTP_DIRECTORY="/srv/tftp"/TFTP_DIRECTORY="srv/tftp"/' /etc/default/tftpd-hpa
+    # backup oriignal config file, ande mak e afew edits 
+    sudo cp /etc/default/tftpd-hpa /etc/default/tftpd-hpa.backup
+    sudo sed -i 's/TFTP_OPTIONS="--secure"/TFTP_OPTIONS="--secure --create"/' /etc/default/tftpd-hpa
+    #sudo sed -i 's/TFTP_DIRECTORY="/srv/tftp"/TFTP_DIRECTORY="srv/tftp"/' /etc/default/tftpd-hpa
 
-# change permissions on the tftp directory so you can upload files to the directory
-sudo chown -R tftp /srv/tftp
+    # change permissions on the tftp directory so you can upload files to the directory
+    sudo chown -R tftp /srv/tftp
 
-# restart tftp service
-sudo service tftpd-hpa restart
-
+    # restart tftp service
+    sudo service tftpd-hpa restart
+fi
 
 ###############################################################################
 # Firewall                                                                    #
